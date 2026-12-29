@@ -4,7 +4,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import com.getcapacitor.*;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name="Bubble")
@@ -18,7 +20,12 @@ public class BubblePlugin extends Plugin {
       call.resolve();
       return;
     }
-    getContext().startForegroundService(new Intent(getContext(), BubbleService.class));
+    Intent s = new Intent(getContext(), BubbleService.class);
+    if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O){
+      getContext().startForegroundService(s);
+    } else {
+      getContext().startService(s);
+    }
     call.resolve();
   }
 
