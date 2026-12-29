@@ -173,6 +173,8 @@ body.bot-running .hero-stage{transform:none;animation:none}
 .empty{border:1px dashed rgba(216,180,254,.4);border-radius:26px;padding:26px;text-align:center;color:var(--dim)}
 /* floating ball panel + scanner upload */
 #bubble{font-size:16px;letter-spacing:.04em;z-index:60}
+body.native-app #bubble{display:none !important}
+body.native-app #ballOverlay{display:none !important}
 #ballOverlay{align-items:flex-start;justify-content:center;padding:5.9dvh 14px 0}
 .ball-panel{width:100%;max-width:400px;background:linear-gradient(180deg,#0b1020,#05070f);
   border:1px solid rgba(255,255,255,.12);border-radius:28px;padding:20px;
@@ -717,7 +719,24 @@ function setRunning(on,silent){
     :'<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>';
   $('startBtn').classList.toggle('running',on);
   document.querySelectorAll('.actionbar button').forEach(b=>b.classList.toggle('selected',on&&b.id==='startBtn'));
-  $('bubble').classList.toggle('show',on);
+  var _isNative = !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Bubble);
+if(_isNative){
+  document.body.classList.add('native-app');
+  $('bubble').classList.remove('show');
+  try{ if(on){ window.Capacitor.Plugins.Bubble.start(); } else { window.Capacitor.Plugins.Bubble.stop(); } }
+  catch(e){ toast('Bubble error: '+e.message); }
+} else {
+    var _isNative = !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Bubble);
+  if(_isNative){
+    document.body.classList.add('native-app');
+    $('bubble').classList.remove('show');
+    try{ if(on){ window.Capacitor.Plugins.Bubble.start(); } else { window.Capacitor.Plugins.Bubble.stop(); } }catch(e){ toast('Bubble error: '+e.message); }
+  } else {
+    $('bubble').classList.toggle('show',on);
+    if(on&&typeof placeBall==='function')placeBall();
+  }
+  if(on&&typeof placeBall==='function')placeBall();
+}
   if(on&&typeof placeBall==='function')placeBall();
   if(!on)$('ballOverlay').classList.remove('open');
   document.body.classList.toggle('bot-running',on);
