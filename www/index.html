@@ -711,6 +711,7 @@ $('saveKey').onclick=()=>{
 };
 
 /* start / stop + bubble */
+setTimeout(()=>{try{toast('NATIVE CHECK: '+(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Bubble?'YES plugin found':'NO plugin missing'))}catch(e){toast('NATIVE CHECK ERROR '+e.message)}},1500);
 function setRunning(on,silent){
   S.running=on;save();
   $('startTxt').textContent=on?'Stop':'Start';
