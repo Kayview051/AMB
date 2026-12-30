@@ -1,190 +1,408 @@
-package com.kayview.charger
+package com.kayview.charger;
 
-import android.app.*
-import android.content.Intent
-import android.graphics.Color
-import android.graphics.PixelFormat
-import android.os.Build
-import android.os.IBinder
-import android.view.*
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.os.Build;
+import android.os.IBinder;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
-class OverlayService : Service() {
-    companion object {
-        const val ACTION_UPDATE = "com.kayview.charger.UPDATE_SIGNAL"
-        private const val CHANNEL_ID = "kayview_overlay"
-        private const val NOTIFICATION_ID = 4301
+public class BubbleService extends Service {
+
+    public static final String ACTION_UPDATE =
+            "com.kayview.charger.UPDATE_SIGNAL";
+
+    private static final String CHANNEL_ID = "kayview_overlay";
+    private static final int NOTIFICATION_ID = 4301;
+
+    private WindowManager windowManager;
+
+    private TextView ball;
+    private LinearLayout panel;
+    private TextView panelSignal;
+    private TextView panelDetails;
+
+    private String signal = "WAIT";
+    private String pair = "—";
+    private int confidence = 0;
+    private String status = "IDLE";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+
+        createNotificationChannel();
+
+        startForeground(
+                NOTIFICATION_ID,
+                makeNotification()
+        );
+
+        windowManager =
+                (WindowManager) getSystemService(WINDOW_SERVICE);
+
+        showBall();
     }
 
-    private lateinit var windowManager: WindowManager
-    private var ball: TextView? = null
-    private var panel: LinearLayout? = null
-    private var panelParams: WindowManager.LayoutParams? = null
-    private var signal = "WAIT"
-    private var pair = "—"
-    private var confidence = 0
-    private var status = "IDLE"
+    @Override
+    public int onStartCommand(
+            Intent intent,
+            int flags,
+            int startId
+    ) {
+        if (intent != null && ACTION_UPDATE.equals(intent.getAction())) {
 
-    override fun onCreate() {
-        super.onCreate()
-        createNotificationChannel()
-        startForeground(NOTIFICATION_ID, makeNotification())
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        showBall()
+            signal = safeText(
+                    intent.getStringExtra("signal"),
+                    "WAIT",
+                    20
+            );
+
+            pair = safeText(
+                    intent.getStringExtra("pair"),
+                    "—",
+                    30
+            );
+
+            confidence = Math.max(
+                    0,
+                    Math.min(
+                            100,
+                            intent.getIntExtra("confidence", 0)
+                    )
+            );
+
+            status = safeText(
+                    intent.getStringExtra("status"),
+                    "IDLE",
+                    30
+            );
+
+            refreshViews();
+        }
+
+        return START_STICKY;
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_UPDATE) {
-            signal = intent.getStringExtra("signal") ?: "WAIT"
-            pair = intent.getStringExtra("pair") ?: "—"
-            confidence = intent.getIntExtra("confidence", 0).coerceIn(0, 100)
-            status = intent.getStringExtra("status") ?: "IDLE"
-            refreshViews()
+    private String safeText(
+            String value,
+            String fallback,
+            int maxLength
+    ) {
+        if (value == null || value.trim().isEmpty()) {
+            return fallback;
         }
-        return START_STICKY
+
+        value = value.replace("\n", " ").replace("\r", " ");
+
+        if (value.length() > maxLength) {
+            value = value.substring(0, maxLength);
+        }
+
+        return value;
     }
 
-    private fun showBall() {
-        if (ball != null) return
-        val view = TextView(this).apply {
-            text = "KV"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(105, 45, 190))
-            elevation = 12f
-            setOnClickListener { togglePanel() }
+    private WindowManager.LayoutParams makeWindowParams(
+            int width,
+            int height
+    ) {
+        return new WindowManager.LayoutParams(
+                width,
+                height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+        );
+    }
+
+    private void showBall() {
+        if (ball != null || windowManager == null) {
+            return;
         }
-        val params = WindowManager.LayoutParams(
-            58, 58,
-            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 20
-            y = 220
-        }
-        var downX = 0f
-        var downY = 0f
-        var startX = 0
-        var startY = 0
-        var dragged = false
-        view.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX; downY = event.rawY
-                    startX = params.x; startY = params.y
-                    dragged = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - downX).toInt()
-                    val dy = (event.rawY - downY).toInt()
-                    if (kotlin.math.abs(dx) > 5 || kotlin.math.abs(dy) > 5) dragged = true
-                    params.x = startX + dx; params.y = startY + dy
-                    windowManager.updateViewLayout(view, params)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!dragged) togglePanel()
-                    else {
-                        val screenWidth = resources.displayMetrics.widthPixels
-                        params.x = if (params.x + 58 / 2 < screenWidth / 2) 0 else screenWidth - 58
-                        windowManager.updateViewLayout(view, params)
+
+        ball = new TextView(this);
+        ball.setText("KV");
+        ball.setTextSize(16f);
+        ball.setTextColor(Color.WHITE);
+        ball.setGravity(Gravity.CENTER);
+        ball.setBackgroundColor(Color.rgb(105, 45, 190));
+        ball.setElevation(12f);
+
+        WindowManager.LayoutParams params =
+                makeWindowParams(58, 58);
+
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 20;
+        params.y = 220;
+
+        final float[] down = new float[2];
+        final int[] start = new int[2];
+        final boolean[] dragged = new boolean[1];
+
+        ball.setOnTouchListener((view, event) -> {
+            switch (event.getAction()) {
+
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = event.getRawX();
+                    down[1] = event.getRawY();
+
+                    start[0] = params.x;
+                    start[1] = params.y;
+
+                    dragged[0] = false;
+                    return true;
+
+                case MotionEvent.ACTION_MOVE:
+                    int dx = (int) (event.getRawX() - down[0]);
+                    int dy = (int) (event.getRawY() - down[1]);
+
+                    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+                        dragged[0] = true;
                     }
-                    true
-                }
-                else -> false
+
+                    params.x = start[0] + dx;
+                    params.y = start[1] + dy;
+
+                    try {
+                        windowManager.updateViewLayout(ball, params);
+                    } catch (Exception ignored) {
+                    }
+
+                    return true;
+
+                case MotionEvent.ACTION_UP:
+                    if (!dragged[0]) {
+                        togglePanel();
+                    } else {
+                        int screenWidth =
+                                getResources().getDisplayMetrics().widthPixels;
+
+                        params.x = params.x + 29 < screenWidth / 2
+                                ? 0
+                                : screenWidth - 58;
+
+                        try {
+                            windowManager.updateViewLayout(ball, params);
+                        } catch (Exception ignored) {
+                        }
+                    }
+
+                    return true;
+            }
+
+            return false;
+        });
+
+        try {
+            windowManager.addView(ball, params);
+        } catch (Exception e) {
+            ball = null;
+        }
+    }
+
+    private void togglePanel() {
+        if (panel != null) {
+            removePanel();
+            return;
+        }
+
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(18, 14, 18, 14);
+        panel.setBackgroundColor(Color.rgb(25, 18, 42));
+        panel.setElevation(16f);
+
+        TextView heading = makeLabel(
+                "KAYVIEW  ·  SIGNAL",
+                15f,
+                Color.WHITE
+        );
+
+        panelSignal = makeLabel(
+                signal,
+                22f,
+                Color.rgb(190, 140, 255)
+        );
+
+        panelDetails = makeLabel(
+                "",
+                14f,
+                Color.LTGRAY
+        );
+
+        TextView close = makeLabel(
+                "CLOSE",
+                12f,
+                Color.WHITE
+        );
+
+        close.setPadding(0, 12, 0, 0);
+        close.setOnClickListener(v -> removePanel());
+
+        panel.addView(heading);
+        panel.addView(panelSignal);
+        panel.addView(panelDetails);
+        panel.addView(close);
+
+        WindowManager.LayoutParams params =
+                makeWindowParams(
+                        245,
+                        WindowManager.LayoutParams.WRAP_CONTENT
+                );
+
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 85;
+        params.y = 230;
+
+        try {
+            windowManager.addView(panel, params);
+            refreshViews();
+        } catch (Exception e) {
+            panel = null;
+            panelSignal = null;
+            panelDetails = null;
+        }
+    }
+
+    private TextView makeLabel(
+            String value,
+            float size,
+            int color
+    ) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        return view;
+    }
+
+    private void refreshViews() {
+        if (ball != null) {
+            if ("BUY".equalsIgnoreCase(signal)
+                    || "LONG".equalsIgnoreCase(signal)) {
+                ball.setText("KV +");
+            } else if ("SELL".equalsIgnoreCase(signal)
+                    || "SHORT".equalsIgnoreCase(signal)) {
+                ball.setText("KV −");
+            } else {
+                ball.setText("KV");
             }
         }
-        ball = view
-        windowManager.addView(view, params)
+
+        if (panelSignal != null) {
+            panelSignal.setText(signal.toUpperCase());
+        }
+
+        if (panelDetails != null) {
+            panelDetails.setText(
+                    pair
+                            + "   ·   CONF "
+                            + confidence
+                            + "%\n"
+                            + status
+            );
+        }
     }
 
-    private fun togglePanel() {
+    private void removePanel() {
         if (panel != null) {
-            try { windowManager.removeView(panel) } catch (_: Exception) {}
-            panel = null
-            return
+            try {
+                windowManager.removeView(panel);
+            } catch (Exception ignored) {
+            }
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(18, 14, 18, 14)
-            setBackgroundColor(Color.rgb(25, 18, 42))
-            elevation = 16f
-        }
-        val heading = label("KAYVIEW  ·  SIGNAL", 15f, Color.WHITE)
-        val signalView = label("", 22f, Color.rgb(190, 140, 255))
-        val details = label("", 14f, Color.LTGRAY)
-        val close = label("CLOSE", 12f, Color.WHITE).apply {
-            setPadding(0, 12, 0, 0)
-            setOnClickListener { togglePanel() }
-        }
-        box.addView(heading); box.addView(signalView); box.addView(details); box.addView(close)
-        val p = WindowManager.LayoutParams(
-            245, WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 85; y = 230 }
-        panel = box
-        panelParams = p
-        windowManager.addView(box, p)
-        refreshViews()
-        box.tag = Pair(signalView, details)
+
+        panel = null;
+        panelSignal = null;
+        panelDetails = null;
     }
 
-    private fun refreshViews() {
-        ball?.text = if (signal.equals("BUY", true) || signal.equals("LONG", true)) "KV +" else
-            if (signal.equals("SELL", true) || signal.equals("SHORT", true)) "KV −" else "KV"
-        val current = panel ?: return
-        @Suppress("UNCHECKED_CAST")
-        val views = current.tag as? Pair<TextView, TextView> ?: return
-        views.first.text = signal.uppercase()
-        views.second.text = "$pair   ·   CONF $confidence%\n$status"
-    }
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID,
+                    "KAYVIEW floating scanner",
+                    NotificationManager.IMPORTANCE_LOW
+            );
 
-    private fun label(value: String, size: Float, color: Int) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
-    }
+            NotificationManager manager =
+                    getSystemService(NotificationManager.class);
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(
-                CHANNEL_ID, "KAYVIEW floating scanner", NotificationManager.IMPORTANCE_LOW
-            )
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
         }
     }
 
-    private fun makeNotification(): Notification {
-        val launch = packageManager.getLaunchIntentForPackage(packageName)
-        val pending = PendingIntent.getActivity(
-            this, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
-        )
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
-            else @Suppress("DEPRECATION") Notification.Builder(this)
-        return builder.setContentTitle("KAYVIEW overlay active")
-            .setContentText("Floating signal display is running")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentIntent(pending)
-            .setOngoing(true)
-            .build()
+    private Notification makeNotification() {
+        Intent launchIntent =
+                getPackageManager().getLaunchIntentForPackage(getPackageName());
+
+        PendingIntent pendingIntent = null;
+
+        if (launchIntent != null) {
+            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+
+            pendingIntent = PendingIntent.getActivity(
+                    this,
+                    0,
+                    launchIntent,
+                    pendingFlags
+            );
+        }
+
+        Notification.Builder builder;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder = new Notification.Builder(this, CHANNEL_ID);
+        } else {
+            builder = new Notification.Builder(this);
+        }
+
+        builder.setContentTitle("KAYVIEW overlay active")
+                .setContentText("Floating scanner display is running")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setOngoing(true);
+
+        if (pendingIntent != null) {
+            builder.setContentIntent(pendingIntent);
+        }
+
+        return builder.build();
     }
 
-    override fun onDestroy() {
-        try { ball?.let { windowManager.removeView(it) } } catch (_: Exception) {}
-        try { panel?.let { windowManager.removeView(it) } } catch (_: Exception) {}
-        ball = null; panel = null
-        super.onDestroy()
+    @Override
+    public void onDestroy() {
+        removePanel();
+
+        if (ball != null && windowManager != null) {
+            try {
+                windowManager.removeView(ball);
+            } catch (Exception ignored) {
+            }
+        }
+
+        ball = null;
+
+        super.onDestroy();
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
 }
