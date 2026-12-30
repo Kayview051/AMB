@@ -1,97 +1,171 @@
-package com.kayview.charger
+package com.kayview.charger;
 
-import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.Bundle
-import android.provider.Settings
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.view.ViewGroup
-import android.graphics.Color
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.view.ViewGroup;
+import android.graphics.Color;
 
-class MainActivity : Activity() {
-    private lateinit var webView: WebView
+public class MainActivity extends Activity {
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    private WebView webView;
+    private boolean startOverlayAfterPermission = false;
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(13, 10, 24))
-        }
-        val title = TextView(this).apply {
-            text = "KAYVIEW CHARGER  ·  ANDROID OVERLAY"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            setPadding(18, 18, 18, 12)
-        }
-        val overlayButton = Button(this).apply {
-            text = "ENABLE FLOATING KV BALL"
-            setOnClickListener { requestOverlayAndStart() }
-        }
-        root.addView(title)
-        root.addView(overlayButton)
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
-        webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
-            addJavascriptInterface(KVJavascriptBridge(this@MainActivity), "KVAndroid")
-            loadUrl("file:///android_asset/index.html")
-        }
-        root.addView(webView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        setContentView(root)
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(13, 10, 24));
+
+        TextView title = new TextView(this);
+        title.setText("KAYVIEW CHARGER  ·  ANDROID OVERLAY");
+        title.setTextSize(18f);
+        title.setTextColor(Color.WHITE);
+        title.setPadding(18, 18, 18, 12);
+        root.addView(title);
+
+        Button overlayButton = new Button(this);
+        overlayButton.setText("ENABLE FLOATING KV BALL");
+        overlayButton.setOnClickListener(v -> requestOverlayAndStart());
+        root.addView(overlayButton);
+
+        webView = new WebView(this);
+        webView.getSettings().setJavaScriptEnabled(true);
+        webView.getSettings().setDomStorageEnabled(true);
+        webView.setWebViewClient(new WebViewClient());
+        webView.setWebChromeClient(new WebChromeClient());
+
+        webView.addJavascriptInterface(
+                new KVJavascriptBridge(this),
+                "KVAndroid"
+        );
+
+        webView.loadUrl("file:///android_asset/index.html");
+
+        root.addView(
+                webView,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        0,
+                        1f
+                )
+        );
+
+        setContentView(root);
     }
 
-    private fun requestOverlayAndStart() {
-        if (!Settings.canDrawOverlays(this)) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-            startActivity(intent)
-            return
+    private void requestOverlayAndStart() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && !Settings.canDrawOverlays(this)) {
+
+            startOverlayAfterPermission = true;
+
+            Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())
+            );
+
+            startActivityForResult(intent, 4301);
+            return;
         }
-        val serviceIntent = Intent(this, OverlayService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
-        else startService(serviceIntent)
+
+        startOverlayService();
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::webView.isInitialized) {
-            webView.evaluateJavascript(
-                "window.KVOverlay && window.KVOverlay.setReady(true);", null
-            )
-        }
-    }
-}
+    private void startOverlayService() {
+        Intent intent = new Intent(this, BubbleService.class);
 
-class KVJavascriptBridge(private val activity: Activity) {
-    @JavascriptInterface
-    fun updateSignal(signal: String, pair: String, confidence: Int, status: String) {
-        val safeConfidence = confidence.coerceIn(0, 100)
-        val intent = Intent(activity, OverlayService::class.java).apply {
-            action = OverlayService.ACTION_UPDATE
-            putExtra("signal", signal.take(20))
-            putExtra("pair", pair.take(30))
-            putExtra("confidence", safeConfidence)
-            putExtra("status", status.take(30))
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            activity.startForegroundService(intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent);
         } else {
-            activity.startService(intent)
+            startService(intent);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(
+            int requestCode,
+            int resultCode,
+            Intent data
+    ) {
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == 4301 && startOverlayAfterPermission) {
+            startOverlayAfterPermission = false;
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                    || Settings.canDrawOverlays(this)) {
+                startOverlayService();
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "window.KVOverlay && window.KVOverlay.setReady(true);",
+                    null
+            );
+        }
+    }
+
+    public static class KVJavascriptBridge {
+
+        private final Activity activity;
+
+        public KVJavascriptBridge(Activity activity) {
+            this.activity = activity;
+        }
+
+        @JavascriptInterface
+        public void updateSignal(
+                String signal,
+                String pair,
+                int confidence,
+                String status
+        ) {
+            int safeConfidence = Math.max(0, Math.min(100, confidence));
+
+            Intent intent = new Intent(activity, BubbleService.class);
+            intent.setAction(BubbleService.ACTION_UPDATE);
+
+            intent.putExtra("signal", safeText(signal, 20));
+            intent.putExtra("pair", safeText(pair, 30));
+            intent.putExtra("confidence", safeConfidence);
+            intent.putExtra("status", safeText(status, 30));
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                activity.startForegroundService(intent);
+            } else {
+                activity.startService(intent);
+            }
+        }
+
+        private static String safeText(String value, int maxLength) {
+            if (value == null) {
+                return "";
+            }
+
+            value = value.replace("\n", " ").replace("\r", " ");
+
+            return value.length() > maxLength
+                    ? value.substring(0, maxLength)
+                    : value;
         }
     }
 }
