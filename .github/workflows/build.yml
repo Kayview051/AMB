@@ -26,10 +26,11 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android SDK 35
+      - name: Install Android SDK 37.2
         run: |
           yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --list | grep "platforms;android-3" || true
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Install and Sync Capacitor
         run: |
